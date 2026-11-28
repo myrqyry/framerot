@@ -5,7 +5,7 @@ A native OBS Studio datamoshing and video-decay filter. Turn moving footage into
 Instrument is the default: combine effects, play with their controls, or discover a new combination with the randomizer.
 
 > [!WARNING]
-> Experimental software. Use at your own risk, especially during live broadcasts. Linux x86_64 / OBS 32.2.0 / FFmpeg 6 is the validated target. The shared CI now targets Windows, macOS and Linux for OBS32/33; only Linux OBS32 is qualified until the new hosted builds pass. HDR effects are not supported.
+> Experimental software. Use at your own risk, especially during live broadcasts. Linux x86_64 / OBS 32.2.0 / FFmpeg 6 is the validated target. Shared CI has passed all eight OBS32/33 build/package targets; native interactive runtime qualification remains Linux OBS32. HDR effects are not supported.
 
 ## Showcase
 
@@ -44,7 +44,7 @@ Instrument is the default: combine effects, play with their controls, or discove
 
 ## Get started
 
-1. On the [Actions page](https://github.com/myrqyry/framerot/actions), open a successful **Build and test** run for the revision you want. Download the artifact matching your platform and OBS version. The verified Linux OBS32 package is `framerot-linux-x86_64-obs32.2.0-test.tar.gz`; other targets are qualification candidates until their jobs pass.
+1. On the [Actions page](https://github.com/myrqyry/framerot/actions), open a successful **Build and test** run for the revision you want. Download the artifact matching your platform and OBS version. The Linux OBS32 package is `framerot-linux-x86_64-obs32.2.0-test.tar.gz`. All eight platform/SDK jobs passed at source checkpoint `138acee` in the [verified Actions run](https://github.com/myrqyry/framerot/actions/runs/45965004618) (OBS 32.2.0 and 33.0.3; Linux x86_64, Windows x64, macOS Intel and Apple Silicon). The run produced eight downloadable test packages. Choose the package matching your installed OBS and architecture; CI artifacts are not tagged releases and may expire.
 2. On Linux, close OBS. Extract the archive into `~/.config/obs-studio/plugins/`. The archive already contains the `framerot/` directory.
 3. Open OBS, choose a video source, open **Filters → Effect Filters → + → framerot**. Look near the bottom of the list: lowercase names can sort after uppercase entries.
 4. Move in front of your camera or play footage with moving objects. The default Instrument settings are already active.
