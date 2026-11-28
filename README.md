@@ -44,7 +44,7 @@ Instrument is the default: combine effects, play with their controls, or discove
 
 ## Get started
 
-1. On the [Actions page](https://github.com/myrqyry/framerot/actions), open a successful **Build and test** run for the revision you want. Download the artifact matching your platform and OBS version. The Linux OBS32 package is `framerot-linux-x86_64-obs32.2.0-test.tar.gz`. All eight platform/SDK jobs passed at source checkpoint `138acee` in the [verified Actions run](https://github.com/myrqyry/framerot/actions/runs/45965004618) (OBS 32.2.0 and 33.0.3; Linux x86_64, Windows x64, macOS Intel and Apple Silicon). The run produced eight downloadable test packages. Choose the package matching your installed OBS and architecture; CI artifacts are not tagged releases and may expire.
+1. Download a test package from the [verified Actions run](https://github.com/myrqyry/framerot/actions/runs/45965004618) or a newer successful run. All eight OBS32/33 platform jobs passed at checkpoint `138acee`. Match your OBS version and architecture; the Linux OBS32 archive is `framerot-linux-x86_64-obs32.2.0-test.tar.gz`.
 2. On Linux, close OBS. Extract the archive into `~/.config/obs-studio/plugins/`. The archive already contains the `framerot/` directory.
 3. Open OBS, choose a video source, open **Filters → Effect Filters → + → framerot**. Look near the bottom of the list: lowercase names can sort after uppercase entries.
 4. Move in front of your camera or play footage with moving objects. The default Instrument settings are already active.
