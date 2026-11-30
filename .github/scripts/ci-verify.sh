@@ -10,15 +10,18 @@ if len(matches)!=1:raise SystemExit("Expected exactly one immutable CI engine pi
 print(matches[0])
 PYTHON
 )"
-engine="$RUNNER_TEMP/obs-ci-engine"
-git init -q "$engine"
-git -C "$engine" fetch --depth=1 https://github.com/myrqyry/obs-plugin-ci.git "$pin"
-git -C "$engine" checkout --detach FETCH_HEAD
+engine="${OBS_CI_ENGINE_ROOT:-}"
+if [[ -z "$engine" || ! -d "$engine/.git" ]]; then
+    echo 'Missing verified shared engine' >&2
+    exit 2
+fi
 [[ "$(git -C "$engine" rev-parse HEAD)" == "$pin" ]]
-rustup toolchain install 1.93.1 --profile minimal
-cargo +1.93.1 build --release --locked --manifest-path "$engine/Cargo.toml"
+binary="$engine/target/release/obs-ci"
+if [[ "$TARGET" == windows-x64 ]]; then binary+=.exe; fi
+test -f "$binary"
 export OBS_CI_SCRIPTS="$engine/scripts"
 cd "$root"
+python -B .github/scripts/test-shared-engine.py
 python -B .github/scripts/test-native-caller.py
 python -B .github/scripts/test-ctest-report.py
 python -B .github/scripts/test-readme-links.py
