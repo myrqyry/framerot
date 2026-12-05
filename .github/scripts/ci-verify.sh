@@ -15,7 +15,10 @@ if [[ -z "$engine" || ! -d "$engine/.git" ]]; then
     echo 'Missing verified shared engine' >&2
     exit 2
 fi
-[[ "$(git -C "$engine" rev-parse HEAD)" == "$pin" ]]
+if [[ "$(git -C "$engine" rev-parse HEAD)" != "$pin" ]]; then
+    echo 'Shared engine revision mismatch' >&2
+    exit 2
+fi
 binary="$engine/target/release/obs-ci"
 if [[ "$TARGET" == windows-x64 ]]; then binary+=.exe; fi
 test -f "$binary"

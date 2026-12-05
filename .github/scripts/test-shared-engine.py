@@ -13,6 +13,7 @@ class SharedEngine(unittest.TestCase):
             root = Path(tmp)
             engine = root / "wrong-engine"
             engine.mkdir()
+            # Forbid network Git even if a future adapter accidentally fetches.
             env = {**os.environ, "MODULE": "framerot", "PUBLIC_NAME": "framerot",
                    "MINIMUM_TESTS": "18", "TARGET": "linux-x86_64",
                    "OBS_VERSION": "32.2.0", "RUNNER_TEMP": str(root),
@@ -29,6 +30,7 @@ class SharedEngine(unittest.TestCase):
                             "--allow-empty", "-qm", "Unrelated engine revision"], check=True)
             result = subprocess.run(command, env=env, capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Shared engine revision mismatch", result.stderr)
             self.assertFalse((root / "obs-ci-engine").exists())
 
 
