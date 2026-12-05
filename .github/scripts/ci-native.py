@@ -39,8 +39,9 @@ def stage_payload(root, installed, payload, target, version):
 
 def stage(root, installed, payload, target, version):
     work=installed.parent
-    deps=dependency_dirs(work/f"obs-studio-{version}",target,version)
-    env=library_environment(work/"sdk",deps,target)
+    # Unlike FFMPEG_ROOT, native loading needs both OBS and Qt dependency roots.
+    obs_deps, qt_deps = dependency_dirs(work/f"obs-studio-{version}",target,version)
+    env=library_environment(work/"sdk",(obs_deps, qt_deps),target)
     native_ctest.run(work/"build",work/"ctest-evidence","RelWithDebInfo",12,
                      required=sorted(report.required_names("native")),env=env)
     return stage_payload(root,installed,payload,target,version)
