@@ -1,10 +1,14 @@
 """Shared SDK native caller. Run real codec tests before staging the OBS module."""
-import os
 import shutil
-import subprocess
 import sys
 from native_caller import layout, verify_payload
-from native_sdk import dependency_dirs
+from native_sdk import dependency_dirs, library_environment
+import native_ctest
+import importlib.util
+from pathlib import Path
+report_spec=importlib.util.spec_from_file_location("framerot_report",Path(__file__).with_name("verify_ctest_report.py"))
+report=importlib.util.module_from_spec(report_spec)
+report_spec.loader.exec_module(report)
 MODULE="framerot"
 DOCS=("README.md","docs/guide.md","docs/technical.md","docs/development.md")
 
@@ -35,16 +39,9 @@ def stage_payload(root, installed, payload, target, version):
 
 def stage(root, installed, payload, target, version):
     work=installed.parent
-    deps,_=dependency_dirs(work/f"obs-studio-{version}",target,version)
-    env=os.environ.copy()
-    if target=="windows-x64":
-        env["PATH"]=os.pathsep.join([str(deps/"bin"),str(deps/"lib"),env.get("PATH","")])
-    else:
-        env["DYLD_LIBRARY_PATH"]=str(deps/"lib")
-    report=work/"native-ctest.xml"
-    subprocess.run(["ctest","--test-dir",str(work/"build"),"-C","RelWithDebInfo",
-                    "--no-tests=error","--output-on-failure","--output-junit",str(report)],
-                   check=True,env=env)
-    subprocess.run([sys.executable,str(root/".github/scripts/verify_ctest_report.py"),
-                    str(report),"12","native"],check=True)
+    # Unlike FFMPEG_ROOT, native loading needs both OBS and Qt dependency roots.
+    obs_deps, qt_deps = dependency_dirs(work/f"obs-studio-{version}",target,version)
+    env=library_environment(work/"sdk",(obs_deps, qt_deps),target)
+    native_ctest.run(work/"build",work/"ctest-evidence","RelWithDebInfo",12,
+                     required=sorted(report.required_names("native")),env=env)
     return stage_payload(root,installed,payload,target,version)

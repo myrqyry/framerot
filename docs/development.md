@@ -201,3 +201,11 @@ timestamps, flags, timebase, side-data counts and preserved shared references.
 It intentionally excludes packet input allocation, codec processing,
 frame rendering, and streaming overhead. Results depend on CPU/cache,
 FFmpeg version, compiler and system load; ratios are not OBS FPS claims.
+
+### Shared CI candidate
+
+The candidate pins shared engine `b3f5169` and uses its verified runner
+artifact rather than compiling Rust separately on each matrix leg.
+The shared library environment and named CTest runner retain all 12
+native codec cases. The Linux suite, source exclusions and package
+layout remain unchanged. This revision needs hosted qualification.
