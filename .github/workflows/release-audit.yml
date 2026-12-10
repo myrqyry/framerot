@@ -1,0 +1,41 @@
+name: Audit release candidate
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact three-part CMake project version (without v)
+        required: true
+        type: string
+      caller-revision:
+        description: Exact successful main push commit SHA
+        required: true
+        type: string
+      run-id:
+        description: Successful Build and test workflow run ID
+        required: true
+        type: string
+      attempt:
+        description: Latest successful run attempt
+        required: true
+        type: string
+        default: "1"
+      build-pin:
+        description: Original build's immutable shared CI revision
+        required: true
+        type: string
+        default: b3f51698af8ba4019a5f567d9565617abaa3ab71
+permissions:
+  actions: read
+  contents: read
+jobs:
+  audit:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    uses: myrqyry/obs-plugin-ci/.github/workflows/release-audit.yml@2ed5ddb742c88c9cdec58b9e2902b527fb8d949e
+    with:
+      module: framerot
+      version: ${{ inputs.version }}
+      caller-revision: ${{ inputs.caller-revision }}
+      run-id: ${{ inputs.run-id }}
+      attempt: ${{ inputs.attempt }}
+      build-pin: ${{ inputs.build-pin }}
+      release-engine-revision: 2ed5ddb742c88c9cdec58b9e2902b527fb8d949e

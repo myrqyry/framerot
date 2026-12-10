@@ -1,0 +1,47 @@
+name: Prepare release draft
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact three-part CMake project version (without v)
+        required: true
+        type: string
+      caller-revision:
+        description: Exact successful main push commit SHA
+        required: true
+        type: string
+      run-id:
+        description: Successful Build and test workflow run ID
+        required: true
+        type: string
+      attempt:
+        description: Latest successful run attempt
+        required: true
+        type: string
+        default: "1"
+      build-pin:
+        description: Original build's immutable shared CI revision
+        required: true
+        type: string
+        default: b3f51698af8ba4019a5f567d9565617abaa3ab71
+      redistribution-reviewed:
+        description: I have reviewed redistribution rights and want a draft pre-release
+        required: true
+        type: boolean
+        default: false
+permissions:
+  actions: read
+  contents: write
+jobs:
+  draft:
+    if: ${{ github.ref == 'refs/heads/main' && inputs.redistribution-reviewed }}
+    uses: myrqyry/obs-plugin-ci/.github/workflows/release-draft.yml@2ed5ddb742c88c9cdec58b9e2902b527fb8d949e
+    with:
+      module: framerot
+      version: ${{ inputs.version }}
+      caller-revision: ${{ inputs.caller-revision }}
+      run-id: ${{ inputs.run-id }}
+      attempt: ${{ inputs.attempt }}
+      build-pin: ${{ inputs.build-pin }}
+      release-engine-revision: 2ed5ddb742c88c9cdec58b9e2902b527fb8d949e
+      redistribution-reviewed: ${{ inputs.redistribution-reviewed }}

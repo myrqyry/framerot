@@ -50,6 +50,8 @@ Instrument is the default: combine effects, play with their controls, or discove
 4. Move in front of your camera or play footage with moving objects. The default Instrument settings are already active.
 5. Change **Wet mix** to blend the effect with your original image, or choose a new starting point.
 
+The manually dispatched **Audit release candidate** action independently verifies exact successful CI artifacts. **Prepare release draft** stages a pre-release only after explicit redistribution review; it does not publish it.
+
 CI artifacts are revision-specific and expire after 14 days. Choose a build containing the features described here; do not assume an older successful build has them. GitHub may require sign-in for artifact downloads. The Linux binary requires compatible system FFmpeg libraries; it is not a Flatpak package. See the [installation and troubleshooting guide](docs/guide.md) if the filter is missing, or [build from source](docs/development.md).
 
 ## Play with Instrument
