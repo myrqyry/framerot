@@ -91,6 +91,50 @@ The encoder/decoder run on a portable C++17 bounded per-filter worker (one pendi
 
 On decoding failures the filter passes through the captured source until fresh output is available. The worker discards its failed codec state and retries on incoming frames no more frequently than every 250 ms; fresh output resumes the effect.
 
+### Optional HyperDSP telemetry bridge
+
+framerot consumes the existing caller-owned `hyperdsp_filter_telemetry_v1`
+procedure without linking or requiring HyperDSP at load time. The pinned
+data-only C++ record in `src/shared/hyperdsp_telemetry_v1.hpp` matches the provider
+v1 definition (80 bytes on the supported 64-bit ABI); version, size, exact
+provider ID, BandTransient kind, finite signed contour bounds and
+monotonic timestamp freshness (500 ms) are checked. This is a vendored Synapse SDK compatibility adapter, shared with EmuLens,
+not a new provider ABI or graph-node selector.
+
+The audio input UUID and filter name are resolved asynchronously via the
+OBS destroy-task queue at most about 30 times/sec, with one outstanding
+task per framerot instance. A temporary source reference protects the
+consumer lifetime; a generation check discards results from obsolete
+settings. Neither provider discovery nor procedure calls run in the
+graphics render callback. The existing configuration mutex protects the
+small copied snapshot; the codec's existing live mailbox consumes the
+clamped manual-plus-modulation values, without restarting the codec or
+rewriting saved settings. This is video-rate latest-snapshot modulation,
+not sample-clock-scheduled A/V automation. Queue overhead and sustained
+multi-instance latency have not yet been benchmarked.
+
+`framerot_audio_status_v1(out bool available, out int low, out int mid,
+out int high)` reports the most recently prepared render controls and
+whether their provider timestamp remains fresh; it does not certify that
+a particular in-flight codec frame used them. When not rendering, the
+reported values may be historical. Missing or invalid telemetry restores
+manual values on the next eligible render.
+
+The standard `mosh_obs_audio_route` test uses a deterministic OBS
+procedure fixture to check bounds, invalid input, settings preservation
+and source lifecycle. To qualify the real provider on Linux, run:
+
+```sh
+QT_QPA_PLATFORM=offscreen xvfb-run -a build-framerot/test-mosh-audio-route \
+  "$PWD/build-framerot/framerot.so" "$PWD" \
+  "$PWD/../hyperdsp/build/hyperdsp.so" "$PWD/../hyperdsp"
+```
+
+The real test verifies three-band control changes, source/filter discovery,
+stale and broad-mode fallback, disable/remove/reconnect and zero depth.
+It does not establish visual quality, sample accuracy, platform parity
+or a sustained 1080p60 performance guarantee.
+
 ## Origin and license
 
 **License: GNU GPL version 2.0 (GPL-2.0).** See [COPYING](../COPYING).
@@ -108,3 +152,33 @@ The MPEG-4 VLC tables in src/mpeg4-vlc-tables.h derive from FFmpeg n6.1.2 (Fabri
 
 The OBS filter type ID is `framerot_filter`. The project includes neither
 the upstream OBS Retro Effects UI nor its other filters.
+
+### Reviewed instrument authoring (v1)
+
+Soma or another native control-thread client can query an existing enabled
+Instrument filter with `framerot_instrument_schema_v1(out bool available,
+out string json)`. The caller copies the JSON response before freeing
+calldata. Version 1 contains fields (key, label, type, and integer ranges
+or numeric choices with labels) and current effective settings (before
+audio modulation). The provider's native properties supply the bounds and
+labels; the allowlist excludes codec format, mode, mix, alpha, audio route,
+preset commands and hotkeys.
+
+`framerot_instrument_apply_v1(in ptr patch, in string expected,
+in bool validate_only, out bool ok, out string status)` accepts a
+caller-owned obs_data_t with explicit integer/boolean fields, and the
+exact current obs_data_get_json settings snapshot. The caller retains
+ownership of the patch. Resolve the exact attached filter and collection
+before calling; do not invoke from audio/render callbacks. Unknown fields,
+wrong types, out-of-range values, empty patches, stale settings and
+invalid burst/interval combinations are rejected before mutation.
+Validation does not write settings. Apply uses the regular OBS update
+path and refreshes properties. Unspecified settings remain untouched.
+This is a cooperative GUI/control-thread transaction, not a security
+boundary or a cross-thread compare-and-swap guarantee. The native codec
+mailbox still determines frame-boundary adoption.
+
+Soma exposes the result in Create → Datamosh. Its managed model receives
+only the allowed instrument controls and current values, never the
+source's unrelated settings or audio route. No inference dependency is
+added to Framerot itself.

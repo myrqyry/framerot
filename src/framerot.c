@@ -10,6 +10,9 @@
 #include <util/platform.h>
 #include "video-obs.h"
 #include "video-roundtrip.h"
+#include "audio-modulation.h"
+#include <stdio.h>
+#include <string.h>
 
 OBS_DECLARE_MODULE()
 
@@ -20,6 +23,13 @@ struct mosh_filter {
     struct retro_video_options options;
     struct framerot_mutex *config_lock;
     int wet_mix;
+    char audio_source[128], audio_filter[256];
+    int audio_depth;
+    uint64_t audio_generation, audio_next_poll;
+    bool audio_pending;
+    struct framerot_audio_frame audio_frame;
+    int effective_bands[3];
+    uint64_t audio_applied_stamp;
     bool preserve_alpha;
     gs_effect_t *mix_effect;
     float elapsed;
@@ -109,6 +119,9 @@ static void mosh_defaults(obs_data_t *settings)
     obs_data_set_default_int(settings,"wet_mix",100);
     obs_data_set_default_bool(settings,"preserve_alpha",true);
     obs_data_set_default_int(settings,"instrument_recipe",0);
+    obs_data_set_default_string(settings,"audio_source","");
+    obs_data_set_default_string(settings,"audio_filter","HyperDSP Transient");
+    obs_data_set_default_int(settings,"audio_depth",100);
     mosh_showcase_defaults(settings, (int)obs_data_get_int(settings,"mode"));
 }
 
@@ -204,6 +217,15 @@ static void mosh_update(void *data, obs_data_t *settings)
     if (next.mosh_slice_height > 64) next.mosh_slice_height = 64;
     framerot_mutex_lock(s->config_lock);
     s->options = next;
+    snprintf(s->audio_source,sizeof(s->audio_source),"%s",obs_data_get_string(settings,"audio_source"));
+    snprintf(s->audio_filter,sizeof(s->audio_filter),"%s",obs_data_get_string(settings,"audio_filter"));
+    int64_t depth=obs_data_get_int(settings,"audio_depth");
+    s->audio_depth=depth<0?0:depth>200?200:(int)depth;
+    ++s->audio_generation;
+    s->audio_frame.stamp=0;
+    s->audio_applied_stamp=0;
+    memcpy(s->effective_bands,next.mosh_frequency,sizeof(s->effective_bands));
+    s->audio_next_poll=0;
     s->wet_mix=mix;
     s->preserve_alpha=obs_data_get_bool(settings,"preserve_alpha");
     s->due=true;
@@ -223,7 +245,7 @@ static void mosh_property_visibility(obs_properties_t *props, obs_data_t *settin
     const char *keys[]={"instrument_recipe","reference","predictive","layer_flow","layer_peel","layer_shimmer","layer_compressed"};
     for(size_t i=0;i<sizeof keys/sizeof *keys;i++) obs_property_set_visible(obs_properties_get(props,keys[i]),instrument);
     const char *compressed_keys[]={"mv_x","mv_y","residual_scale","residual_loss","phantom_drift",
-                                   "frequency_low","frequency_mid","frequency_high"};
+                                   "frequency_low","frequency_mid","frequency_high","audio_source","audio_filter","audio_depth"};
     for(size_t i=0;i<sizeof compressed_keys/sizeof *compressed_keys;i++) obs_property_set_visible(obs_properties_get(props,compressed_keys[i]),compressed);
     obs_property_set_visible(obs_properties_get(props,"skip_keyframes"),mode==RETRO_MOSH_KEYFRAME_SKIP || (instrument && reference==RETRO_REFERENCE_SKIP));
     obs_property_set_visible(obs_properties_get(props,"p_interval"),(mode>=RETRO_MOSH_PFRAME_DROP && mode<=RETRO_MOSH_PFRAME_ECHO) ||
@@ -426,6 +448,36 @@ static void reset_hotkey(void *data,obs_hotkey_id id,obs_hotkey_t *key,bool pres
     if(pressed) reset_clicked(NULL,NULL,data);
 }
 
+static bool audio_source_item(void *data,obs_source_t *source)
+{
+    const char *uuid=obs_source_get_uuid(source);
+    if(uuid && (obs_source_get_output_flags(source)&OBS_SOURCE_AUDIO))
+        obs_property_list_add_string(data,obs_source_get_name(source),uuid);
+    return true;
+}
+
+static void audio_filter_item(obs_source_t *parent,obs_source_t *filter,void *data)
+{
+    UNUSED_PARAMETER(parent);
+    const char *id=obs_source_get_unversioned_id(filter);
+    if(id && strcmp(id,"hyperdsp_transient_filter")==0)
+        obs_property_list_add_string(data,obs_source_get_name(filter),obs_source_get_name(filter));
+}
+
+static bool audio_source_changed(obs_properties_t *props,obs_property_t *property,obs_data_t *settings)
+{
+    UNUSED_PARAMETER(property);
+    obs_property_t *list=obs_properties_get(props,"audio_filter");
+    obs_property_list_clear(list);
+    const char *uuid=obs_data_get_string(settings,"audio_source");
+    obs_source_t *parent=uuid[0]?obs_get_source_by_uuid(uuid):NULL;
+    if(parent) {
+        obs_source_enum_filters(parent,audio_filter_item,list);
+        obs_source_release(parent);
+    }
+    return true;
+}
+
 static obs_properties_t *mosh_properties(void *data)
 {
     struct mosh_filter *s = data;
@@ -487,6 +539,15 @@ static obs_properties_t *mosh_properties(void *data)
             "+100 doubles. This is an approximate frequency order, not true spectral filtering; "
             "I-frames are not edited.");
     }
+    obs_property_t *audio_source=obs_properties_add_list(props,"audio_source","Audio modulation source",
+        OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
+    obs_property_list_add_string(audio_source,"None (manual spectral controls)","");
+    obs_enum_sources(audio_source_item,audio_source);
+    obs_properties_add_list(props,"audio_filter","HyperDSP transient filter",OBS_COMBO_TYPE_EDITABLE,OBS_COMBO_FORMAT_STRING);
+    obs_property_set_modified_callback(audio_source,audio_source_changed);
+    obs_property_set_long_description(obs_properties_get(props,"audio_filter"),
+        "Add HyperDSP Transient to the selected audio source and select its multiband mode. Select the filter or enter its exact name. Missing, disabled or stale telemetry restores manual values.");
+    obs_properties_add_int_slider(props,"audio_depth","Audio modulation depth (%)",0,200,5);
     obs_property_t *phantom=obs_properties_add_int_slider(props,"phantom_drift",
         "Phantom Drift (skipped blocks %)",0,100,1);
     obs_property_set_long_description(phantom,
@@ -518,8 +579,135 @@ static obs_properties_t *mosh_properties(void *data)
     obs_data_t *settings=s?obs_source_get_settings(s->source):obs_data_create();
     if(!s) mosh_defaults(settings);
     mosh_property_visibility(props,settings);
+    audio_source_changed(props,audio_source,settings);
     obs_data_release(settings);
     return props;
+}
+
+static void audio_status(void *data,calldata_t *d)
+{
+    struct mosh_filter *s=data;
+    int bands[3];uint64_t stamp;
+    framerot_mutex_lock(s->config_lock);
+    memcpy(bands,s->effective_bands,sizeof(bands));
+    stamp=s->audio_applied_stamp;
+    framerot_mutex_unlock(s->config_lock);
+    const char *keys[]={"low","mid","high"};
+    for(int b=0;b<3;++b) calldata_set_int(d,keys[b],bands[b]);
+    const uint64_t now=os_gettime_ns();
+    calldata_set_bool(d,"available",stamp && now>=stamp && now-stamp<=500000000ULL);
+}
+
+/* Provider-owned allowlist; limits and choice labels come from native
+ * properties rather than another catalog. Deliberately exclude codec
+ * format, wet mix, alpha, audio routing, hotkeys and preset side effects. */
+static const char *instrument_keys[]={
+    "reference","predictive","layer_shimmer","layer_flow","layer_peel","layer_compressed",
+    "mv_x","mv_y","residual_scale","residual_loss","phantom_drift",
+    "frequency_low","frequency_mid","frequency_high","skip_keyframes","p_interval",
+    "p_burst","vector_strength","vector_persistence","rounding_interval","anchor_span",
+    "rewind_depth","slice_history","slice_height"
+};
+static bool instrument_allowed(const char *key)
+{
+    for(size_t i=0;i<sizeof instrument_keys/sizeof *instrument_keys;i++)
+        if(!strcmp(key,instrument_keys[i]))return true;
+    return false;
+}
+static void instrument_schema(void *data,calldata_t *d)
+{
+    struct mosh_filter *s=data;
+    calldata_set_bool(d,"available",false);
+    if(obs_source_removed(s->source)||!obs_source_enabled(s->source))return;
+    obs_data_t *settings=obs_source_get_settings(s->source);
+    if(obs_data_get_int(settings,"mode")!=RETRO_MOSH_INSTRUMENT){obs_data_release(settings);return;}
+    obs_properties_t *props=mosh_properties(s);
+    obs_data_t *root=obs_data_create(),*current=obs_data_create();
+    obs_data_array_t *fields=obs_data_array_create();
+    obs_data_set_int(root,"version",1);
+    for(size_t i=0;i<sizeof instrument_keys/sizeof *instrument_keys;i++){
+        const char *key=instrument_keys[i];
+        obs_property_t *p=obs_properties_get(props,key);
+        obs_data_t *field=obs_data_create();
+        obs_data_set_string(field,"key",key);
+        obs_data_set_string(field,"label",obs_property_description(p));
+        enum obs_property_type type=obs_property_get_type(p);
+        if(type==OBS_PROPERTY_BOOL){
+            obs_data_set_string(field,"type","boolean");
+            obs_data_set_bool(current,key,obs_data_get_bool(settings,key));
+        }else{
+            obs_data_set_string(field,"type","integer");
+            obs_data_set_int(current,key,obs_data_get_int(settings,key));
+            if(type==OBS_PROPERTY_LIST){
+                obs_data_array_t *choices=obs_data_array_create();
+                for(size_t j=0;j<obs_property_list_item_count(p);j++){
+                    obs_data_t *c=obs_data_create();
+                    obs_data_set_int(c,"value",obs_property_list_item_int(p,j));
+                    obs_data_set_string(c,"label",obs_property_list_item_name(p,j));
+                    obs_data_array_push_back(choices,c);obs_data_release(c);
+                }
+                obs_data_set_array(field,"choices",choices);obs_data_array_release(choices);
+            }else{
+                obs_data_set_int(field,"min",obs_property_int_min(p));
+                obs_data_set_int(field,"max",obs_property_int_max(p));
+            }
+        }
+        obs_data_array_push_back(fields,field);obs_data_release(field);
+    }
+    obs_data_set_array(root,"fields",fields);obs_data_set_obj(root,"current",current);
+    calldata_set_string(d,"json",obs_data_get_json(root));calldata_set_bool(d,"available",true);
+    obs_data_array_release(fields);obs_data_release(current);obs_data_release(root);
+    obs_properties_destroy(props);obs_data_release(settings);
+}
+static void instrument_apply(void *data,calldata_t *d)
+{
+    struct mosh_filter *s=data;
+    calldata_set_bool(d,"ok",false);
+    calldata_set_string(d,"status","Instrument unavailable or target changed");
+    obs_data_t *patch=calldata_ptr(d,"patch");
+    const char *expected=calldata_string(d,"expected");
+    if(!patch||!expected||obs_source_removed(s->source)||!obs_source_enabled(s->source))return;
+    obs_data_t *settings=obs_source_get_settings(s->source);
+    if(obs_data_get_int(settings,"mode")!=RETRO_MOSH_INSTRUMENT||
+       strcmp(expected,obs_data_get_json(settings))){obs_data_release(settings);return;}
+    obs_properties_t *props=mosh_properties(s);
+    obs_data_t *next=obs_data_create();
+    obs_data_apply(next,settings);
+    bool valid=true;size_t count=0;
+    obs_data_item_t *item=obs_data_first(patch);
+    while(item){
+        if(!obs_data_item_has_user_value(item)){obs_data_item_next(&item);continue;}
+        const char *key=obs_data_item_get_name(item);
+        obs_property_t *p=instrument_allowed(key)?obs_properties_get(props,key):NULL;
+        if(!p||++count>sizeof instrument_keys/sizeof *instrument_keys){valid=false;break;}
+        enum obs_property_type type=obs_property_get_type(p);
+        if(type==OBS_PROPERTY_BOOL){
+            if(obs_data_item_gettype(item)!=OBS_DATA_BOOLEAN){valid=false;break;}
+            obs_data_set_bool(next,key,obs_data_item_get_bool(item));
+        }else{
+            if(obs_data_item_gettype(item)!=OBS_DATA_NUMBER||obs_data_item_numtype(item)!=OBS_DATA_NUM_INT){valid=false;break;}
+            int64_t value=obs_data_item_get_int(item);
+            bool allowed=false;
+            if(type==OBS_PROPERTY_LIST){
+                for(size_t j=0;j<obs_property_list_item_count(p);j++)allowed|=value==obs_property_list_item_int(p,j);
+            }else allowed=value>=obs_property_int_min(p)&&value<=obs_property_int_max(p);
+            if(!allowed){valid=false;break;}
+            obs_data_set_int(next,key,value);
+        }
+        obs_data_item_next(&item);
+    }
+    obs_data_item_release(&item);
+    int64_t interval=obs_data_has_user_value(next,"p_interval")?obs_data_get_int(next,"p_interval"):obs_data_get_int(settings,"p_interval");
+    int64_t burst=obs_data_has_user_value(next,"p_burst")?obs_data_get_int(next,"p_burst"):obs_data_get_int(settings,"p_burst");
+    int64_t predictive=obs_data_has_user_value(next,"predictive")?obs_data_get_int(next,"predictive"):obs_data_get_int(settings,"predictive");
+    if(!valid||!count||(predictive==RETRO_PREDICTIVE_BURST&&burst>=interval)){
+        calldata_set_string(d,"status","Invalid patch: use declared keys, types and bounds; burst must be shorter than interval");
+    }else{
+        const bool validate=calldata_bool(d,"validate_only");
+        if(!validate){obs_source_update(s->source,next);obs_source_update_properties(s->source);}
+        calldata_set_bool(d,"ok",true);calldata_set_string(d,"status",validate?"Validated instrument patch":"Instrument patch applied");
+    }
+    obs_data_release(next);obs_properties_destroy(props);obs_data_release(settings);
 }
 
 static void *mosh_create(obs_data_t *settings, obs_source_t *source)
@@ -533,6 +721,13 @@ static void *mosh_create(obs_data_t *settings, obs_source_t *source)
     s->hold_key=obs_hotkey_register_source(source,"framerot.hold","framerot: hold reference (while pressed)",hold_hotkey,s);
     s->reset_key=obs_hotkey_register_source(source,"framerot.reset","framerot: reset codec and history",reset_hotkey,s);
     mosh_update(s, settings);
+    proc_handler_add(obs_source_get_proc_handler(source),
+        "void framerot_audio_status_v1(out bool available, out int low, out int mid, out int high)",
+        audio_status,s);
+    proc_handler_add(obs_source_get_proc_handler(source),
+        "void framerot_instrument_schema_v1(out bool available, out string json)",instrument_schema,s);
+    proc_handler_add(obs_source_get_proc_handler(source),
+        "void framerot_instrument_apply_v1(in ptr patch, in string expected, in bool validate_only, out bool ok, out string status)",instrument_apply,s);
     return s;
 }
 
@@ -553,10 +748,42 @@ static void mosh_destroy(void *data)
     bfree(s);
 }
 
+// A single outstanding task per filter. The task holds the source alive,
+// performs OBS discovery and provider calls outside the video/render path,
+// and publishes only if the settings generation is still current.
+static void audio_poll(void *data)
+{
+    struct mosh_filter *s=data;
+    char source[sizeof(s->audio_source)],filter[sizeof(s->audio_filter)];
+    framerot_mutex_lock(s->config_lock);
+    memcpy(source,s->audio_source,sizeof(source));
+    memcpy(filter,s->audio_filter,sizeof(filter));
+    uint64_t generation=s->audio_generation;
+    framerot_mutex_unlock(s->config_lock);
+    struct framerot_audio_frame frame={0};
+    framerot_audio_read(source,filter,&frame);
+    framerot_mutex_lock(s->config_lock);
+    if(generation==s->audio_generation) s->audio_frame=frame;
+    s->audio_pending=false;
+    framerot_mutex_unlock(s->config_lock);
+    obs_source_release(s->source);
+}
+
 static void mosh_tick(void *data, float seconds)
 {
     struct mosh_filter *s = data;
-    framerot_mutex_lock(s->config_lock);int fps=s->options.fps;framerot_mutex_unlock(s->config_lock);
+    const uint64_t now=os_gettime_ns();
+    framerot_mutex_lock(s->config_lock);
+    int fps=s->options.fps;
+    bool poll=s->options.mosh_mode==RETRO_MOSH_INSTRUMENT &&
+        (s->options.mosh_layers&RETRO_LAYER_COMPRESSED) && s->audio_source[0] &&
+        s->audio_filter[0] && s->audio_depth && !s->audio_pending && now>=s->audio_next_poll;
+    if(poll) {s->audio_pending=true;s->audio_next_poll=now+33000000ULL;}
+    framerot_mutex_unlock(s->config_lock);
+    if(poll) {
+        if(!obs_in_task_thread(OBS_TASK_DESTROY) && obs_source_get_ref(s->source)) obs_queue_task(OBS_TASK_DESTROY,audio_poll,s,false);
+        else {framerot_mutex_lock(s->config_lock);s->audio_pending=false;framerot_mutex_unlock(s->config_lock);}
+    }
     if (fps <= 0) return;
     s->elapsed += seconds;
     const float interval = 1.0f / (float)fps;
@@ -631,6 +858,15 @@ static void mosh_render_impl(void *data, gs_effect_t *unused)
     if(space==GS_CS_709_EXTENDED || space==GS_CS_709_SCRGB) {obs_source_skip_video_filter(s->source);return;}
     framerot_mutex_lock(s->config_lock);
     struct retro_video_options sized=s->options;
+    const uint64_t now=os_gettime_ns();
+    s->audio_applied_stamp=0;
+    if(sized.mosh_mode==RETRO_MOSH_INSTRUMENT && (sized.mosh_layers&RETRO_LAYER_COMPRESSED) &&
+        s->audio_depth && s->audio_frame.stamp && now>=s->audio_frame.stamp &&
+        now-s->audio_frame.stamp<=500000000ULL) {
+        framerot_audio_apply(sized.mosh_frequency,s->audio_depth,&s->audio_frame,now);
+        s->audio_applied_stamp=s->audio_frame.stamp;
+    }
+    memcpy(s->effective_bands,sized.mosh_frequency,sizeof(s->effective_bands));
     int mix=s->wet_mix;bool alpha=s->preserve_alpha;
     bool reset=s->reset,due=s->due,hold=s->hold;s->reset=false;s->due=false;
     framerot_mutex_unlock(s->config_lock);

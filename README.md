@@ -117,3 +117,7 @@ GPU driver stalls and codec reconfiguration delays are still possible. Test your
 ## License and credits
 
 [GNU GPL v2.0](COPYING). Built independently from codec and graphics code adapted from [OBS Retro Effects](https://github.com/FiniteSingularity/obs-retro-effects) via the [myrqyry fork](https://github.com/myrqyry/obs-retro-effects). MPEG-4 VLC tables are derived from FFmpeg; see the [technical reference](docs/technical.md#origin-and-license) and source notices for attribution. Not an official OBS Studio or OBS Retro Effects release.
+
+### Optional shared audio and instrument controls
+
+Follow a HyperDSP Transient multiband filter to modulate spectral packet editing. Without a fresh compatible provider, manual controls remain active. Soma may query and validate instrument patches through the native control interface; Framerot itself does not require an inference runtime. See [audio-reactive controls](docs/guide.md#audio-reactive-spectral-instrument-hyperdsp) and [instrument authoring](docs/technical.md#reviewed-instrument-authoring-v1).

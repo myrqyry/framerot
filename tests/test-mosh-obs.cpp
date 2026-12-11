@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstring>
 #include <thread>
+#include <string>
 #include <vector>
 
 #ifdef MOSH_PORTRAIT
@@ -113,7 +114,7 @@ int main(int argc, char **argv)
     obs_properties_t *preset_props = obs_source_properties(preset_source);
     obs_property_t *preset_mode = obs_properties_get(preset_props, "mode");
     if (!preset_settings || !preset_props || !preset_mode) return 16;
-    for (const char *key : {"codec_height","wet_mix","preserve_alpha","reference","predictive","layer_flow","layer_peel","layer_shimmer","layer_compressed","mv_x","mv_y","residual_scale","residual_loss","phantom_drift","frequency_low","frequency_mid","frequency_high","hold_anchor","release_anchor","reset_codec"}) {
+    for (const char *key : {"codec_height","wet_mix","preserve_alpha","reference","predictive","layer_flow","layer_peel","layer_shimmer","layer_compressed","mv_x","mv_y","residual_scale","residual_loss","phantom_drift","frequency_low","frequency_mid","frequency_high","audio_source","audio_filter","audio_depth","hold_anchor","release_anchor","reset_codec"}) {
         if (!obs_properties_get(preset_props,key)) {
             std::fprintf(stderr,"MISSING_INSTRUMENT_CONTROL %s\n",key);return 31;
         }
@@ -400,6 +401,49 @@ int main(int argc, char **argv)
     obs_source_release(reload);
     obs_data_release(saved);
     std::printf("SHOWCASE_DEFAULTS checked=9 explicit_overrides=preserved saved_mode=reloaded\n");
+
+    // Reviewed instrument patches use the actual provider transaction.
+    auto *recipe_settings=obs_data_create();
+    obs_data_set_int(recipe_settings,"mode",9);
+    obs_data_set_int(recipe_settings,"wet_mix",43);
+    obs_data_set_string(recipe_settings,"audio_source","keep-route");
+    auto *recipe_filter=obs_source_create("framerot_filter","recipe-test",recipe_settings,nullptr);
+    obs_data_release(recipe_settings);
+    auto *handler=obs_source_get_proc_handler(recipe_filter);
+    calldata_t discovery{};calldata_init(&discovery);
+    if(!proc_handler_call(handler,"framerot_instrument_schema_v1",&discovery) ||
+       !calldata_bool(&discovery,"available") || !calldata_string(&discovery,"json")) {
+        std::fprintf(stderr,"MISSING_INSTRUMENT_AUTHORING_ABI\n");return 80;
+    }
+    calldata_free(&discovery);
+    auto snapshot=[&](){
+        auto *settings=obs_source_get_settings(recipe_filter);
+        std::string result=obs_data_get_json(settings);obs_data_release(settings);return result;
+    };
+    auto initial=snapshot();
+    auto call=[&](obs_data_t *patch,bool validate,const std::string &expected){
+        calldata_t d{};calldata_init(&d);
+        calldata_set_ptr(&d,"patch",patch);calldata_set_string(&d,"expected",expected.c_str());
+        calldata_set_bool(&d,"validate_only",validate);
+        bool ok=proc_handler_call(handler,"framerot_instrument_apply_v1",&d)&&calldata_bool(&d,"ok");
+        calldata_free(&d);return ok;
+    };
+    auto *patch=obs_data_create();obs_data_set_int(patch,"mv_x",-140);
+    obs_data_set_int(patch,"frequency_high",150);obs_data_set_bool(patch,"layer_compressed",true);
+    if(!call(patch,true,initial)||snapshot()!=initial)return 81;
+    obs_data_set_int(patch,"wet_mix",0);
+    if(call(patch,false,initial)||snapshot()!=initial)return 82;
+    obs_data_unset_user_value(patch,"wet_mix");
+    obs_data_set_int(patch,"mv_x",501);
+    if(call(patch,true,initial)||snapshot()!=initial)return 83;
+    obs_data_set_int(patch,"mv_x",-140);
+    if(call(patch,false,"stale")||snapshot()!=initial)return 84;
+    if(!call(patch,false,initial))return 85;
+    auto *readback=obs_source_get_settings(recipe_filter);
+    if(obs_data_get_int(readback,"mv_x")!=-140 || obs_data_get_int(readback,"frequency_high")!=150 ||
+       obs_data_get_int(readback,"wet_mix")!=43 || strcmp(obs_data_get_string(readback,"audio_source"),"keep-route"))return 86;
+    obs_data_release(readback);obs_data_release(patch);obs_source_release(recipe_filter);
+    std::printf("INSTRUMENT_AUTHORING_OK\n");
 
     /* Verify the clean-break OBS filter identity. */
     const char *display_name = obs_source_get_display_name("framerot_filter");

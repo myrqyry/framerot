@@ -79,6 +79,15 @@ Packet editing works on actual encoded motion **deltas**, not an absolute optica
 
 Codec dimensions are internal only; the output still fills the source. At 100% wet, disabling alpha preservation can reduce full-size capture work between codec frames; only use this on sources where losing transparency is acceptable.
 
+### Audio-reactive spectral instrument (HyperDSP)
+
+1. Add **HyperDSP Transient** to the audio input you want to follow, and choose its multiband mode. Neutral attack/sustain gains are sufficient to expose the detector; adjust the crossovers as desired.
+2. On the video source, add framerot and choose **Instrument** with **Layer: Packet editing** enabled.
+3. Choose the **Audio modulation source** and its **HyperDSP transient filter**. If needed, enter the exact filter name.
+4. Set **Audio modulation depth** (0–200%). At 100%, a signed band contour of +0.5 adds 50 percentage points to that band's manual spectral setting; negative contours subtract. Manual settings are retained, with effective values clamped to −100 through +200.
+
+No audio source is selected by default. Missing HyperDSP, disabled/removed filters, non-multiband mode or stale audio automatically return to the manual spectral settings on the next eligible render. Renaming the parent input retains the route (UUID); renaming the selected filter requires reselecting it. The three audio frequency bands control approximate low/mid/high *video residual scan* ranges, not identical physical frequencies. This is a local OBS connection, not a microphone capture or audio transport.
+
 ### Default Instrument settings
 
 | Setting | Default |
@@ -141,3 +150,13 @@ ldd "$HOME/.config/obs-studio/plugins/framerot/bin/64bit/framerot.so"
 Check for missing dependencies rather than copying or symlinking incompatible FFmpeg versions into the plugin directory. If your runtime is incompatible, use a matching build or build against your own compatible OBS/FFmpeg SDK.
 
 framerot is experimental. Test unfamiliar combinations in a disposable scene before your live broadcast. If reporting a problem, include the OBS version, OS, GPU, filter settings, relevant OBS log lines and steps to reproduce (omit private paths or other sensitive details).
+
+### Describe a custom instrument in Soma
+
+With a current Framerot Instrument filter and Soma's managed local model
+running, open Soma's **Create → Datamosh**, select the filter and load its
+current instrument. Describe the look, review the changed fields and
+their before/after values, validate, then Apply. The patch changes only
+declared effect controls. Your codec quality, wet mix, alpha and
+HyperDSP audio route are retained. This is an optional native integration;
+Framerot's ordinary manual controls work without Soma.

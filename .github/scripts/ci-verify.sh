@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
-[[ "$MODULE" == framerot && "$PUBLIC_NAME" == framerot && "$MINIMUM_TESTS" == 18 ]]
+[[ "$MODULE" == framerot && "$PUBLIC_NAME" == framerot && "$MINIMUM_TESTS" == 19 ]]
 pin="$(python - "$root/.github/workflows/ci.yml" <<'PYTHON'
 import re,sys
 from pathlib import Path

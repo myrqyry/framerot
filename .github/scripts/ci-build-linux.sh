@@ -27,12 +27,12 @@ cmake -S "$root" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
 cmake --build "$build" --parallel 4
 listed="$(ctest --test-dir "$build" -N)"
 printf '%s\n' "$listed"
-printf '%s\n' "$listed" | grep -F 'Total Tests: 18'
+printf '%s\n' "$listed" | grep -F 'Total Tests: 19'
 printf '%s\n' "$listed" | grep -F 'mosh_obs_scene_projection_camera'
 export LD_LIBRARY_PATH="$sdk/lib:$sdk/lib/obs-plugins:${LD_LIBRARY_PATH:-}"
 export LIBGL_ALWAYS_SOFTWARE=1
 xvfb-run -a -s '-screen 0 1280x1024x24' ctest --test-dir "$build" --output-on-failure --no-tests=error --output-junit "$work/ctest.xml"
-python3 -B "$root/.github/scripts/verify_ctest_report.py" "$work/ctest.xml" 18
+python3 -B "$root/.github/scripts/verify_ctest_report.py" "$work/ctest.xml" 19 linux
 cmake --install "$build" --prefix "$stage/framerot"
 module="$stage/framerot/bin/64bit/framerot.so"
 test -s "$module"

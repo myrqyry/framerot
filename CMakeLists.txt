@@ -27,7 +27,7 @@ if(NOT FRAMEROT_CODEC_ONLY)
 find_package(libobs REQUIRED)
 
 add_library(framerot MODULE
-    src/framerot.c
+    src/framerot.c src/audio-modulation.cpp
     src/video-obs.c
     src/codec-worker.cpp
     src/video-roundtrip.c src/mpeg4-edit.c src/portable-sync.cpp
@@ -152,6 +152,10 @@ if(Python3_Interpreter_FOUND)
     set_tests_properties(mosh_obs_capture_frame_sync PROPERTIES TIMEOUT 25)
 endif()
 
+add_executable(test-mosh-audio-route tests/test-mosh-audio-route.cpp)
+target_link_libraries(test-mosh-audio-route PRIVATE OBS::libobs Threads::Threads)
+add_test(NAME mosh_obs_audio_route COMMAND test-mosh-audio-route $<TARGET_FILE:framerot> ${CMAKE_CURRENT_SOURCE_DIR})
+set_tests_properties(mosh_obs_audio_route PROPERTIES TIMEOUT 25)
 add_executable(test-mosh-performance tests/test-mosh-performance.cpp)
 target_link_libraries(test-mosh-performance PRIVATE OBS::libobs)
 endif()
