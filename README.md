@@ -121,3 +121,35 @@ GPU driver stalls and codec reconfiguration delays are still possible. Test your
 ### Optional shared audio and instrument controls
 
 Follow a HyperDSP Transient multiband filter to modulate spectral packet editing. Without a fresh compatible provider, manual controls remain active. Soma may query and validate instrument patches through the native control interface; Framerot itself does not require an inference runtime. See [audio-reactive controls](docs/guide.md#audio-reactive-spectral-instrument-hyperdsp) and [instrument authoring](docs/technical.md#reviewed-instrument-authoring-v1).
+
+**Timeline modulation** is an independent, opt-in route for Instrument
+with Packet editing enabled. Choose Crowd Conductor audience energy or
+one of Timeline's eight musical-intent lanes, select Low/Mid/High, and
+set a signed modulation amount (-200% to +200%). For example, choose
+Accent hit → High → +100% for an accent-driven residual boost, or
+Audience energy → Mid → -100% for crowd-driven attenuation. Timeline
+does not need an audio source selected. If HyperDSP is also enabled,
+its bounded audio modulation is applied first, then Timeline's selected
+band offset is clamped to the native -100 to +200 range. The original
+saved spectral controls are never rewritten. Missing, invalid or stale
+observations leave the underlying manual/HyperDSP values intact.
+Audience freshness is 750 ms; music intent expires at 100 ms. Musical
+intent is authored GUI-clock information, not sample-accurate audio.
+Timeline Off is the default. No installation dependency or chat data
+access is introduced.
+
+Compatible native cue/action consumers can discover the parameter-free
+`mqr_source_actions_v1` manifest on an enabled Framerot filter attached to a
+public OBS source. Its `hold-reference`, `release-reference`, and
+`reset-codec` actions use the same transient controls as the filter UI.
+Admission is not completion: the render path owns codec/history changes.
+Bindings should retain the parent and filter UUIDs, recheck the live
+manifest and attachment, and refuse stale targets. No peer plugin is
+required. Randomize remains an explicit Instrument settings operation.
+
+Optional Linux interop verification with the actual Timeline consumer
+header (matching installed OBS SDK, Qt6Core and Xvfb):
+
+```sh
+bash tests/verify-timeline-actions.sh ../timeline build-framerot/framerot.so
+```

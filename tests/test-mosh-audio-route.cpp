@@ -59,7 +59,7 @@ static Status status(obs_source_t *f) {
     calldata_free(&d);return s;
 }
 int main(int argc,char **argv) {
-    if((argc!=3&&argc!=5)||!obs_startup("en-US",nullptr,nullptr))return 2;
+    if((argc!=3&&argc!=4&&argc!=5)||!obs_startup("en-US",nullptr,nullptr))return 2;
     const bool real=argc==5;
     obs_audio_info ai{};ai.samples_per_sec=48000;ai.speakers=SPEAKERS_STEREO;
     if(!obs_reset_audio(&ai))return 3;
@@ -141,6 +141,62 @@ int main(int argc,char **argv) {
     for(size_t i=0;filters&&i<obs_property_list_item_count(filters);++i)
         filter_listed|=std::strcmp(obs_property_list_item_string(filters,i),"Transient")==0;
     obs_properties_destroy(props);
+    if(argc==4){
+        // Missing provider, then late module load without recreating the filter.
+        obs_data_set_int(fs,"audio_depth",0);
+        obs_data_set_int(fs,"timeline_signal",1);
+        obs_data_set_int(fs,"timeline_band",1);
+        obs_data_set_int(fs,"timeline_depth",100);
+        obs_source_update(f,fs);
+        if(!until(false,fallback))return 30;
+        if(!module(argv[3],argv[2]))return 31;
+        auto *peer=obs_get_module("timeline");
+        if(!peer)return 32;
+        auto setMode=reinterpret_cast<void(*)(int)>(os_dlsym(obs_get_module_lib(peer),"fixture_timeline_mode"));
+        if(!setMode)return 33;
+        auto check=[&](std::array<int,3> want){
+            return until(false,[&](Status s){return s.bands==want;});
+        };
+        if(!check({150,-30,20}))return 34;
+        // Separate the inputs: Timeline works without an audio UUID, and
+        // a simultaneous HyperDSP route remains active when Timeline expires.
+        obs_data_set_string(fs,"audio_source","");obs_source_update(f,fs);
+        if(!check({150,-30,20}))return 39;
+        obs_data_set_string(fs,"audio_source",obs_source_get_uuid(a));
+        obs_data_set_int(fs,"audio_depth",100);obs_source_update(f,fs);
+        if(!check({200,-50,120}))return 40;
+        setMode(1);if(!check(expected))return 41;setMode(0);
+        obs_data_set_int(fs,"audio_depth",0);obs_source_update(f,fs);
+
+        obs_data_set_int(fs,"timeline_signal",3); // Accent hit
+        obs_data_set_int(fs,"timeline_band",2);
+        obs_data_set_int(fs,"timeline_depth",-100);obs_source_update(f,fs);
+        if(!check({150,-80,-55}))return 35;
+        for(int mode:{1,2,3}){
+            setMode(mode);if(!check(manual))return 36;
+            setMode(0);if(!check({150,-80,-55}))return 37;
+        }
+        obs_data_set_int(fs,"timeline_depth",0);obs_source_update(f,fs);
+        if(!check(manual))return 42;
+        obs_data_set_int(fs,"timeline_depth",100);
+        obs_data_set_int(fs,"timeline_signal",999);obs_source_update(f,fs);
+        if(!check(manual))return 43;
+        obs_data_set_int(fs,"timeline_signal",1);
+        obs_data_set_int(fs,"timeline_band",0);obs_data_set_int(fs,"timeline_depth",200);obs_source_update(f,fs);
+        if(!check({200,-80,20}))return 44;
+        obs_data_set_int(fs,"timeline_signal",0);obs_source_update(f,fs);
+        if(!check(manual))return 38;
+        auto *saved=obs_source_get_settings(f);
+        const bool unchanged=obs_data_get_int(saved,"frequency_low")==150&&
+            obs_data_get_int(saved,"frequency_mid")==-80&&obs_data_get_int(saved,"frequency_high")==20;
+        obs_data_release(saved);
+        if(!unchanged)return 45;
+        std::printf("TIMELINE_ROUTE late load, audience, accent, stale, invalid, absent, disabled PASS\n");
+        obs_set_output_source(0,nullptr);obs_set_output_source(1,nullptr);
+        obs_source_filter_remove(v,f);obs_source_filter_remove(a,h);
+        obs_source_release(f);obs_source_release(h);obs_source_release(v);obs_source_release(a);
+        obs_data_release(hs);obs_data_release(fs);obs_shutdown();return 0;
+    }
     bool routed=until(true,modulated,200);
     std::array<bool,3> changed{};
     if(real) {

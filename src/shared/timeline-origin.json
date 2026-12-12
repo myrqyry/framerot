@@ -1,0 +1,15 @@
+{
+  "repository": "https://github.com/myrqyry/renderloom",
+  "headers": {
+    "audience_envelope_v1.hpp": {
+      "commit": "e1c41939f6818d8fd0da335bc6a6c046aa59251f",
+      "path": "include/synapse/audience_envelope_v1.hpp",
+      "sha256": "40d28419ac9e9d8d7b6bd2bd601067d5a0b6bf4df1a6dede48b2e53b6f57003c"
+    },
+    "music_intent_v1.h": {
+      "commit": "e1c41939f6818d8fd0da335bc6a6c046aa59251f",
+      "path": "include/synapse/music_intent_v1.h",
+      "sha256": "381638041cdd43d3e2ef5a736802cdae7eea51f40745a8c58c55bc9e786544c8"
+    }
+  }
+}

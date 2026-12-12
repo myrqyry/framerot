@@ -10,6 +10,9 @@
 #include <thread>
 #include <string>
 #include <vector>
+#ifdef MOSH_TIMELINE_CONSUMER_TEST
+#include "source-action.h"
+#endif
 
 #ifdef MOSH_PORTRAIT
 static constexpr uint32_t W = 144, H = 256;
@@ -562,7 +565,54 @@ int main(int argc, char **argv)
     obs_properties_destroy(props);
     auto *fresh=obs_source_create("framerot_filter","default-showcase",nullptr,nullptr);
     if(!fresh)return 58;
+    auto actions = [](obs_source_t *target) {
+        calldata_t call;calldata_init(&call);
+        std::string json;
+        if(proc_handler_call(obs_source_get_proc_handler(target),"mqr_source_actions_v1",&call))
+            if(const char *raw=calldata_string(&call,"json"))json=raw;
+        calldata_free(&call);return json;
+    };
+    auto invoke = [](obs_source_t *target,const char *id) {
+        calldata_t call;calldata_init(&call);calldata_set_string(&call,"id",id);
+        const bool accepted=proc_handler_call(obs_source_get_proc_handler(target),"mqr_source_action_v1",&call)&&calldata_bool(&call,"accepted");
+        calldata_free(&call);return accepted;
+    };
+    if(actions(fresh)!="[]"||invoke(fresh,"reset-codec"))return 70;
+    auto *privateParent=obs_source_create_private("mosh_test_source","private-parent",nullptr);
+    if(!privateParent)return 71;
+    obs_source_filter_add(privateParent,fresh);
+    if(actions(fresh)!="[]"||invoke(fresh,"reset-codec"))return 72;
+    obs_source_filter_remove(privateParent,fresh);obs_source_release(privateParent);
     obs_source_filter_add(source,fresh);
+    const auto manifest=actions(fresh);
+    if(manifest.find("reset-codec")==std::string::npos||
+       manifest.find("hold-reference")==std::string::npos||
+       manifest.find("release-reference")==std::string::npos||
+       invoke(fresh,"unknown")||invoke(fresh,""))return 73;
+    obs_source_set_enabled(fresh,false);
+    if(actions(fresh)!="[]"||invoke(fresh,"reset-codec"))return 74;
+    obs_source_set_enabled(fresh,true);
+    if(!invoke(fresh,"reset-codec"))return 75;
+#ifdef MOSH_TIMELINE_CONSUMER_TEST
+    const auto descriptors=NativeSourceAction::descriptors(fresh,source);
+    if(descriptors.size()!=3)return 78;
+    const auto resetBinding=std::find_if(descriptors.cbegin(),descriptors.cend(),[](const auto &b){return b.id=="reset-codec";});
+    if(resetBinding==descriptors.cend())return 79;
+    const auto binding=NativeSourceAction::decode(NativeSourceAction::encode(*resetBinding));
+    if(!binding||!NativeSourceAction::dispatch(*binding))return 80;
+    obs_source_set_name(source,"renamed-mosh-parent");
+    obs_source_set_name(fresh,"renamed-mosh-filter");
+    if(!NativeSourceAction::dispatch(*binding))return 81;
+    auto stale=*binding;stale.label="Changed action";
+    if(NativeSourceAction::dispatch(stale))return 82;
+    obs_source_filter_remove(source,fresh);
+    if(NativeSourceAction::dispatch(*binding))return 83;
+    obs_source_filter_add(source,fresh);
+    if(!NativeSourceAction::dispatch(*binding))return 84;
+    std::printf("MOSH_TIMELINE_CONSUMER uuid binding, rename, stale label, detach, reattach PASS\n");
+#endif
+
+    std::printf("MOSH_SOURCE_ACTIONS manifest, private/disabled/detached refusal, reset admission PASS\n");
     obs_set_output_source(0, source);
 
     int decoded_nonblack = 0, filled_left_edge = 0, filled_right_edge = 0;
@@ -573,6 +623,7 @@ int main(int argc, char **argv)
             std::printf("DEFAULT_SHOWCASE_RENDER frames=%d changed=%d\n",decoded_nonblack,sample_changes);
             if(decoded_nonblack<20 || sample_changes<10)return 59;
             obs_source_filter_remove(source,fresh);
+            if(actions(fresh)!="[]"||invoke(fresh,"reset-codec"))return 76;
             obs_source_release(fresh);
             obs_source_filter_add(source,filter);
             decoded_nonblack=filled_left_edge=filled_right_edge=filled_top_edge=filled_bottom_edge=sample_changes=0;
@@ -612,12 +663,17 @@ int main(int argc, char **argv)
             obs_source_update(filter, updated);
             obs_data_release(updated);
         }
-        if(frame==112 || frame==116 || frame==125) {
+        if(frame==110 || frame==114 || frame==123) {
             auto *controls=obs_source_properties(filter);
-            auto *button=obs_properties_get(controls,frame==112?"hold_anchor":frame==116?"release_anchor":"reset_codec");
-            if(!button) return 33;
+            auto *button=obs_properties_get(controls,frame==110?"hold_anchor":frame==114?"release_anchor":"reset_codec");
+            if(!button)return 33;
             obs_property_button_clicked(button,filter);
             obs_properties_destroy(controls);
+        }
+        if(frame==112 || frame==116 || frame==125) {
+            const char *id=frame==112?"hold-reference":frame==116?"release-reference":"reset-codec";
+            if(!invoke(filter,id))return 77;
+            std::printf("MOSH_SOURCE_ACTION_RENDER %s admitted\n",id);
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(110));
         obs_enter_graphics();

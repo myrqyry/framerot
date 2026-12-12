@@ -18,6 +18,7 @@ OBS_DECLARE_MODULE()
 
 struct mosh_filter {
     obs_source_t *source; /* OBS owns this borrowed handle */
+    obs_weak_source_t *action_parent; /* protected by config_lock */
     gs_texrender_t *capture;
     struct retro_video_obs *codec;
     struct retro_video_options options;
@@ -25,6 +26,8 @@ struct mosh_filter {
     int wet_mix;
     char audio_source[128], audio_filter[256];
     int audio_depth;
+    int timeline_signal,timeline_band,timeline_depth;
+    struct framerot_timeline_frame timeline_frame;
     uint64_t audio_generation, audio_next_poll;
     bool audio_pending;
     struct framerot_audio_frame audio_frame;
@@ -122,6 +125,9 @@ static void mosh_defaults(obs_data_t *settings)
     obs_data_set_default_string(settings,"audio_source","");
     obs_data_set_default_string(settings,"audio_filter","HyperDSP Transient");
     obs_data_set_default_int(settings,"audio_depth",100);
+    obs_data_set_default_int(settings,"timeline_signal",0);
+    obs_data_set_default_int(settings,"timeline_band",1);
+    obs_data_set_default_int(settings,"timeline_depth",100);
     mosh_showcase_defaults(settings, (int)obs_data_get_int(settings,"mode"));
 }
 
@@ -221,6 +227,12 @@ static void mosh_update(void *data, obs_data_t *settings)
     snprintf(s->audio_filter,sizeof(s->audio_filter),"%s",obs_data_get_string(settings,"audio_filter"));
     int64_t depth=obs_data_get_int(settings,"audio_depth");
     s->audio_depth=depth<0?0:depth>200?200:(int)depth;
+    int64_t signal=obs_data_get_int(settings,"timeline_signal"),band=obs_data_get_int(settings,"timeline_band");
+    int64_t intentDepth=obs_data_get_int(settings,"timeline_depth");
+    s->timeline_signal=signal>=1&&signal<=9?(int)signal:0;
+    s->timeline_band=band>=0&&band<=2?(int)band:1;
+    s->timeline_depth=intentDepth< -200?-200:intentDepth>200?200:(int)intentDepth;
+    s->timeline_frame.stamp=0;
     ++s->audio_generation;
     s->audio_frame.stamp=0;
     s->audio_applied_stamp=0;
@@ -245,7 +257,7 @@ static void mosh_property_visibility(obs_properties_t *props, obs_data_t *settin
     const char *keys[]={"instrument_recipe","reference","predictive","layer_flow","layer_peel","layer_shimmer","layer_compressed"};
     for(size_t i=0;i<sizeof keys/sizeof *keys;i++) obs_property_set_visible(obs_properties_get(props,keys[i]),instrument);
     const char *compressed_keys[]={"mv_x","mv_y","residual_scale","residual_loss","phantom_drift",
-                                   "frequency_low","frequency_mid","frequency_high","audio_source","audio_filter","audio_depth"};
+                                   "frequency_low","frequency_mid","frequency_high","audio_source","audio_filter","audio_depth","timeline_signal","timeline_band","timeline_depth"};
     for(size_t i=0;i<sizeof compressed_keys/sizeof *compressed_keys;i++) obs_property_set_visible(obs_properties_get(props,compressed_keys[i]),compressed);
     obs_property_set_visible(obs_properties_get(props,"skip_keyframes"),mode==RETRO_MOSH_KEYFRAME_SKIP || (instrument && reference==RETRO_REFERENCE_SKIP));
     obs_property_set_visible(obs_properties_get(props,"p_interval"),(mode>=RETRO_MOSH_PFRAME_DROP && mode<=RETRO_MOSH_PFRAME_ECHO) ||
@@ -436,6 +448,60 @@ static bool reset_clicked(obs_properties_t *p,obs_property_t *b,void *data)
     if(s) {framerot_mutex_lock(s->config_lock);s->hold=false;s->reset=true;framerot_mutex_unlock(s->config_lock);}
     return false;
 }
+/* Normal filters are private; the public parent supplies their scope.
+ * Track attachment in callbacks instead of borrowing obs_filter_get_parent
+ * outside its documented render/filter lifetime. */
+static void action_filter_add(void *data,obs_source_t *parent)
+{
+    struct mosh_filter *s=data;
+    obs_weak_source_t *next=parent?obs_source_get_weak_source(parent):NULL;
+    framerot_mutex_lock(s->config_lock);
+    obs_weak_source_t *old=s->action_parent;
+    s->action_parent=next;
+    framerot_mutex_unlock(s->config_lock);
+    if(old)obs_weak_source_release(old);
+}
+static void action_filter_remove(void *data,obs_source_t *parent)
+{
+    struct mosh_filter *s=data;
+    framerot_mutex_lock(s->config_lock);
+    obs_weak_source_t *old=NULL;
+    if(s->action_parent&&obs_weak_source_references_source(s->action_parent,parent)){
+        old=s->action_parent;s->action_parent=NULL;
+    }
+    framerot_mutex_unlock(s->config_lock);
+    if(old)obs_weak_source_release(old);
+}
+static bool action_allowed(struct mosh_filter *s,const char *id)
+{
+    /* A temporary strong parent reference covers validation. No graphics
+     * work, settings mutation or retained strong ownership on this lane. */
+    framerot_mutex_lock(s->config_lock);
+    obs_source_t *parent=s->action_parent?obs_weak_source_get_source(s->action_parent):NULL;
+    bool ok=parent&&!obs_obj_is_private(parent)&&!obs_source_removed(parent)&&
+        !obs_source_removed(s->source)&&obs_source_enabled(s->source);
+    if(ok&&id){
+        if(!strcmp(id,"hold-reference"))s->hold=true;
+        else if(!strcmp(id,"release-reference"))s->hold=false;
+        else if(!strcmp(id,"reset-codec")){s->hold=false;s->reset=true;}
+        else ok=false;
+    }
+    framerot_mutex_unlock(s->config_lock);
+    if(parent)obs_source_release(parent);
+    return ok;
+}
+static void discover_actions(void *data,calldata_t *call)
+{
+    calldata_set_string(call,"json",action_allowed(data,NULL)?
+        "[{\"id\":\"hold-reference\",\"label\":\"Hold reference\"},"
+        "{\"id\":\"release-reference\",\"label\":\"Release reference\"},"
+        "{\"id\":\"reset-codec\",\"label\":\"Reset codec and history\"}]":"[]");
+}
+static void invoke_action(void *data,calldata_t *call)
+{
+    const char *id=calldata_string(call,"id");
+    calldata_set_bool(call,"accepted",id&&action_allowed(data,id));
+}
 static void hold_hotkey(void *data,obs_hotkey_id id,obs_hotkey_t *key,bool pressed)
 {
     UNUSED_PARAMETER(id); UNUSED_PARAMETER(key);
@@ -548,6 +614,16 @@ static obs_properties_t *mosh_properties(void *data)
     obs_property_set_long_description(obs_properties_get(props,"audio_filter"),
         "Add HyperDSP Transient to the selected audio source and select its multiband mode. Select the filter or enter its exact name. Missing, disabled or stale telemetry restores manual values.");
     obs_properties_add_int_slider(props,"audio_depth","Audio modulation depth (%)",0,200,5);
+    obs_property_t *signal=obs_properties_add_list(props,"timeline_signal","Timeline modulation",
+        OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
+    const char *signals[]={"Off","Audience energy","Beat pulse","Accent hit","Vocal phrase start",
+        "Lyric emphasis","Chorus power","Breakdown relief","Transition fill","Silence tension"};
+    for(int i=0;i<10;++i)obs_property_list_add_int(signal,signals[i],i);
+    obs_property_set_long_description(signal,"Optional Timeline signal; missing or stale snapshots restore the underlying manual/HyperDSP values.");
+    obs_property_t *band=obs_properties_add_list(props,"timeline_band","Timeline target band",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
+    obs_property_list_add_int(band,"Low",0);obs_property_list_add_int(band,"Mid",1);obs_property_list_add_int(band,"High",2);
+    obs_properties_add_int_slider(props,"timeline_depth","Timeline modulation amount (%)",-200,200,5);
+
     obs_property_t *phantom=obs_properties_add_int_slider(props,"phantom_drift",
         "Phantom Drift (skipped blocks %)",0,100,1);
     obs_property_set_long_description(phantom,
@@ -728,6 +804,10 @@ static void *mosh_create(obs_data_t *settings, obs_source_t *source)
         "void framerot_instrument_schema_v1(out bool available, out string json)",instrument_schema,s);
     proc_handler_add(obs_source_get_proc_handler(source),
         "void framerot_instrument_apply_v1(in ptr patch, in string expected, in bool validate_only, out bool ok, out string status)",instrument_apply,s);
+    proc_handler_add(obs_source_get_proc_handler(source),
+        "void mqr_source_actions_v1(out string json)",discover_actions,s);
+    proc_handler_add(obs_source_get_proc_handler(source),
+        "void mqr_source_action_v1(string id, out bool accepted)",invoke_action,s);
     return s;
 }
 
@@ -744,6 +824,7 @@ static void mosh_destroy(void *data)
     if (s->capture) gs_texrender_destroy(s->capture);
     if(s->mix_effect) gs_effect_destroy(s->mix_effect);
     obs_leave_graphics();
+    if(s->action_parent)obs_weak_source_release(s->action_parent);
     framerot_mutex_destroy(s->config_lock);
     bfree(s);
 }
@@ -759,11 +840,15 @@ static void audio_poll(void *data)
     memcpy(source,s->audio_source,sizeof(source));
     memcpy(filter,s->audio_filter,sizeof(filter));
     uint64_t generation=s->audio_generation;
+    int signal=s->timeline_depth?s->timeline_signal:0;
+    bool audio=s->audio_depth&&source[0]&&filter[0];
     framerot_mutex_unlock(s->config_lock);
     struct framerot_audio_frame frame={0};
-    framerot_audio_read(source,filter,&frame);
+    if(audio)framerot_audio_read(source,filter,&frame);
+    struct framerot_timeline_frame intent={0};
+    if(signal)framerot_timeline_read(signal,&intent);
     framerot_mutex_lock(s->config_lock);
-    if(generation==s->audio_generation) s->audio_frame=frame;
+    if(generation==s->audio_generation){s->audio_frame=frame;s->timeline_frame=intent;}
     s->audio_pending=false;
     framerot_mutex_unlock(s->config_lock);
     obs_source_release(s->source);
@@ -776,8 +861,8 @@ static void mosh_tick(void *data, float seconds)
     framerot_mutex_lock(s->config_lock);
     int fps=s->options.fps;
     bool poll=s->options.mosh_mode==RETRO_MOSH_INSTRUMENT &&
-        (s->options.mosh_layers&RETRO_LAYER_COMPRESSED) && s->audio_source[0] &&
-        s->audio_filter[0] && s->audio_depth && !s->audio_pending && now>=s->audio_next_poll;
+        (s->options.mosh_layers&RETRO_LAYER_COMPRESSED) && ((s->audio_source[0] &&
+        s->audio_filter[0] && s->audio_depth)||(s->timeline_signal&&s->timeline_depth)) && !s->audio_pending && now>=s->audio_next_poll;
     if(poll) {s->audio_pending=true;s->audio_next_poll=now+33000000ULL;}
     framerot_mutex_unlock(s->config_lock);
     if(poll) {
@@ -866,6 +951,8 @@ static void mosh_render_impl(void *data, gs_effect_t *unused)
         framerot_audio_apply(sized.mosh_frequency,s->audio_depth,&s->audio_frame,now);
         s->audio_applied_stamp=s->audio_frame.stamp;
     }
+    if(sized.mosh_mode==RETRO_MOSH_INSTRUMENT&&(sized.mosh_layers&RETRO_LAYER_COMPRESSED)&&s->timeline_signal)
+        framerot_timeline_apply(sized.mosh_frequency,s->timeline_band,s->timeline_depth,&s->timeline_frame,now);
     memcpy(s->effective_bands,sized.mosh_frequency,sizeof(s->effective_bands));
     int mix=s->wet_mix;bool alpha=s->preserve_alpha;
     bool reset=s->reset,due=s->due,hold=s->hold;s->reset=false;s->due=false;
@@ -929,6 +1016,8 @@ static struct obs_source_info mosh_info = {
     .get_properties = mosh_properties,
     .video_tick = mosh_tick,
     .video_render = mosh_render,
+    .filter_add = action_filter_add,
+    .filter_remove = action_filter_remove,
 };
 
 bool obs_module_load(void)
