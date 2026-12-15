@@ -1,4 +1,6 @@
 import unittest
+import re
+from pathlib import Path
 import xml.etree.ElementTree as ET
 from verify_ctest_report import verify, required_names
 
@@ -9,6 +11,17 @@ def report():
     return root
 
 class ReportTests(unittest.TestCase):
+    def test_linux_floors_match_inventory(self):
+        root = Path(__file__).resolve().parents[2]
+        count = len(required_names("linux"))
+        workflow = (root / ".github/workflows/ci.yml").read_text()
+        caller = (root / ".github/scripts/ci-verify.sh").read_text()
+        legacy = (root / ".github/scripts/ci-build-linux.sh").read_text()
+        self.assertEqual(int(re.search(r"minimum-tests: (\d+)", workflow)[1]), count)
+        self.assertIn(f'"$MINIMUM_TESTS" == {count}', caller)
+        self.assertIn(f"Total Tests: {count}", legacy)
+        self.assertIn(f'ctest.xml" {count} linux', legacy)
+
     def test_complete(self):
         self.assertEqual(verify(report(), 18), 18)
 

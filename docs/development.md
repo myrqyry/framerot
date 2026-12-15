@@ -65,8 +65,9 @@ produce downloadable, checksummed native test packages. The SDK is built
 from pinned OBS sources; Windows/macOS use the matching native OBS
 dependency SDK. No codec is disabled to obtain a package.
 
-Linux must pass all 18 named cases, including actual OBS/OpenGL render,
-portrait, projection and capture regressions under Xvfb. Windows/macOS
+Linux must pass all 20 named cases, including actual OBS/OpenGL render,
+portrait, projection, capture, HyperDSP and Timeline route regressions
+under Xvfb. The exact named inventory, not merely the count, is required. Windows/macOS
 must build the OBS module and pass the 12 portable codec/capture-layout
 cases against their pinned FFmpeg libraries before staging. The separate
 native codec qualification workflow remains available.
@@ -84,7 +85,7 @@ The native archives use FFmpeg supplied by the compatible OBS runtime
 (or compatible system libraries on Linux). Do not substitute libraries
 from a different ABI. A native compile/codec test and static module
 inspection do not establish successful loading/rendering on Windows or
-macOS. Until the new hosted runs complete, the verified target remains
+macOS. Native interactive runtime qualification remains
 Linux OBS32.2.0/FFmpeg 6. These are test artifacts, not automatic releases
 or updates to any existing installation.
 
@@ -133,9 +134,9 @@ Native OBS module loading and graphics backend testing remain separate
 qualification requirements; successful CI packages are for testing.
 
 The earlier 0.8.0 codec slice was qualified against both FFmpeg 6
-and an isolated FFmpeg 8.0 build. The current Spectral Melt / Phantom Drift
-features and packet payload rewrite have been verified on FFmpeg 6,
-but not yet rerun against FFmpeg 8 or native Windows/macOS builds.
+and an isolated FFmpeg 8.0 build. Spectral Melt / Phantom Drift and packet rewriting are covered by
+the portable codec suite. Use the revision-specific hosted receipts
+for platform/SDK coverage; a codec test does not certify OBS rendering.
 
 
 ## Capture real effect previews
@@ -202,10 +203,48 @@ It intentionally excludes packet input allocation, codec processing,
 frame rendering, and streaming overhead. Results depend on CPU/cache,
 FFmpeg version, compiler and system load; ratios are not OBS FPS claims.
 
-### Shared CI candidate
+### Shared CI configuration
 
-The candidate pins shared engine `b3f5169` and uses its verified runner
-artifact rather than compiling Rust separately on each matrix leg.
-The shared library environment and named CTest runner retain all 12
-native codec cases. The Linux suite, source exclusions and package
-layout remain unchanged. This revision needs hosted qualification.
+Build and test pins shared engine `b3f51698af8ba4019a5f567d9565617abaa3ab71`.
+The engine transports verified runner artifacts and configures both
+native dependency roots for OBS and Qt. The caller requires 12
+portable tests on Windows/macOS and 20 named Linux tests.
+Release audit and draft workflows pin
+`2ed5ddb742c88c9cdec58b9e2902b527fb8d949e`.
+
+### Qualification checkpoint — 2026-12-15
+
+[Run 48788898486](https://github.com/myrqyry/framerot/actions/runs/48788898486)
+passed at dd2766f. The subsequent
+[run 48986313834](https://github.com/myrqyry/framerot/actions/runs/48986313834)
+at 905875b failed all eight legs in the report-contract test before
+native qualification: the added Timeline route brought the Linux
+inventory to 20 while the verifier expected 19. The source checkpoint
+0f420d3 reconciles the workflow floor and exact inventory without
+removing tests. The caller shell gate and retained standalone Linux
+build script enforce the same floor, with a regression test covering
+all three declarations. Hosted confirmation remains separate.
+
+A fresh Linux RelWithDebInfo build at 0f420d3 against OBS 32.2.0 and
+FFmpeg 6 (libavcodec 60.31.102) passed all 20 registered CTests
+(53.31 seconds, zero skips or failures) under isolated Xvfb/software
+OpenGL. The exact JUnit inventory, report gate and packaging contract
+tests passed. The actual Linux legacy stage contained seven expected
+files, including the module, license, four documentation files and
+SDK receipt; archive readback matched their bytes and native module
+exports were present. This is not a fresh OBS33 or cross-platform
+qualification.
+
+For optional integration with the real Timeline consumer header, use
+a matching local OBS SDK, Qt6Core and Xvfb:
+
+    bash tests/verify-timeline-actions.sh ../timeline build-framerot/framerot.so
+
+This is an isolated native action contract probe, not a broadcast
+or live-provider timing qualification.
+
+The optional real Timeline consumer-header probe also passed in this
+local environment: UUID binding and rename, stale labels, private/disabled/
+detached refusal, and reference/reset action admission. The local pkg-config
+metadata reports libobs 32.0.1 while the resolved runtime reports 32.2.0;
+this is not independent qualification against another SDK.

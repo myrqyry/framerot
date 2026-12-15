@@ -88,6 +88,23 @@ Codec dimensions are internal only; the output still fills the source. At 100% w
 
 No audio source is selected by default. Missing HyperDSP, disabled/removed filters, non-multiband mode or stale audio automatically return to the manual spectral settings on the next eligible render. Renaming the parent input retains the route (UUID); renaming the selected filter requires reselecting it. The three audio frequency bands control approximate low/mid/high *video residual scan* ranges, not identical physical frequencies. This is a local OBS connection, not a microphone capture or audio transport.
 
+### Timeline-reactive spectral instrument
+
+With Instrument and **Layer: Packet editing** enabled, choose
+**Timeline modulation**: Off (default), Audience energy, Beat pulse,
+Accent hit, Vocal phrase start, Lyric emphasis, Chorus power,
+Breakdown relief, Transition fill or Silence tension. Select Low,
+Mid or High with **Timeline target band**, then set **Timeline
+modulation amount (%)** from -200 to +200 (default +100).
+
+For example, Accent hit → High → +100 adds a high-band boost
+proportional to the latest accent value. Timeline applies after the
+optional HyperDSP route and clamps the result to -100 through +200.
+It does not need an audio source selected, change saved manual
+controls, or introduce a required plugin dependency. Missing or
+stale Timeline observations leave manual/HyperDSP values active.
+This is authored video-rate modulation, not sample-clock automation.
+
 ### Default Instrument settings
 
 | Setting | Default |
@@ -123,7 +140,7 @@ The picker returns to Custom after applying any starting point. This is intentio
 
 **Hold reference** latches the last admitted or captured compressed I-frame for reuse at subsequent keyframe boundaries, rather than freezing the output immediately. Current predictive motion continues. **Release reference** forces a fresh I-frame on the next processed input. **Reset codec and history** starts a new codec generation and releases the hold.
 
-Find the filter's hold-reference and reset actions in **Settings → Hotkeys**. Hold is momentary while the bound key is pressed; the properties button is latched until released. Physical hotkey bindings have not yet been qualified in the desktop test.
+Find the filter's hold-reference and reset actions in **Settings → Hotkeys**. Hold is momentary while the bound key is pressed; the properties button is latched until released. Physical hotkey bindings have not yet been qualified in the desktop test. Compatible native cue consumers can discover the enabled filter's Hold reference, Release reference and Reset codec actions. A cue acceptance does not prove the next frame has completed processing; see [native reference actions](technical.md#native-reference-actions).
 
 ## Historical compression textures
 
@@ -158,5 +175,5 @@ running, open Soma's **Create → Datamosh**, select the filter and load its
 current instrument. Describe the look, review the changed fields and
 their before/after values, validate, then Apply. The patch changes only
 declared effect controls. Your codec quality, wet mix, alpha and
-HyperDSP audio route are retained. This is an optional native integration;
+HyperDSP audio and Timeline modulation routes are retained. This is an optional native integration;
 Framerot's ordinary manual controls work without Soma.

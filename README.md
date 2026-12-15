@@ -5,7 +5,7 @@ A native OBS Studio datamoshing and video-decay filter. Turn moving footage into
 Instrument is the default: combine effects, play with their controls, or discover a new combination with the randomizer.
 
 > [!WARNING]
-> Experimental software. Use at your own risk, especially during live broadcasts. Linux x86_64 / OBS 32.2.0 / FFmpeg 6 is the validated target. Shared CI has passed all eight OBS32/33 build/package targets; native interactive runtime qualification remains Linux OBS32. HDR effects are not supported.
+> Experimental software. Use at your own risk, especially during live broadcasts. Linux x86_64 / OBS 32.2.0 / FFmpeg 6 is the validated target. Earlier shared CI checkpoints passed all eight OBS32/33 build/package targets; native interactive runtime qualification remains Linux OBS32. HDR effects are not supported.
 
 ## Showcase
 
@@ -44,7 +44,7 @@ Instrument is the default: combine effects, play with their controls, or discove
 
 ## Get started
 
-1. Download a test package from the [verified Actions run](https://github.com/myrqyry/framerot/actions/runs/45965004618) or a newer successful run. All eight OBS32/33 platform jobs passed at checkpoint `138acee`. Match your OBS version and architecture; the Linux OBS32 archive is `framerot-linux-x86_64-obs32.2.0-test.tar.gz`.
+1. Download a test package from the [verified Actions run](https://github.com/myrqyry/framerot/actions/runs/45965004618) or a newer successful run. All eight OBS32/33 platform jobs passed at checkpoint `138acee`. See [current CI evidence](docs/development.md#qualification-checkpoint--2026-12-15) for subsequent revisions and their limitations. Match your OBS version and architecture; the Linux OBS32 archive is `framerot-linux-x86_64-obs32.2.0-test.tar.gz`.
 2. On Linux, close OBS. Extract the archive into `~/.config/obs-studio/plugins/`. The archive already contains the `framerot/` directory.
 3. Open OBS, choose a video source, open **Filters → Effect Filters → + → framerot**. Look near the bottom of the list: lowercase names can sort after uppercase entries.
 4. Move in front of your camera or play footage with moving objects. The default Instrument settings are already active.
@@ -100,24 +100,6 @@ Prefer a single operation? The Effect menu includes Classic, Tear, Burst, Echo, 
 
 Looking for vintage compression without datamoshing? Try the companion [Retro Effects fork](https://github.com/myrqyry/obs-retro-effects), whose Codec effect is the home of the historical encoder profiles. framerot is focused on MPEG-4 motion and temporal manipulation.
 
-## Things to know
-
-The filter keeps your source's dimensions and optionally preserves its live transparency. Lower codec height, bitrate and frame rate change the look — they are not output canvas settings. Hard cuts, camera movement and moving subjects reveal the effects best.
-
-The codec worker keeps at most one pending input and one in-flight frame; it favors the latest image rather than blocking the render thread when falling behind. Changes to live scalar controls are retained for the worker's next processing call, although an already-processing frame may still use the previous values.
-
-GPU driver stalls and codec reconfiguration delays are still possible. Test your own scenes before relying on the filter during a broadcast. HDR rendering bypasses the SDR effect. The randomizer limits parameter ranges, not every possible failure or visual outcome. [Native testing and optional GPU diagnostics](docs/development.md) exercise real rendering, but do not substitute for a sustained broadcast test.
-
-## Documentation
-
-- [User guide](docs/guide.md) — installation, troubleshooting, controls and creative recipes.
-- [Technical reference](docs/technical.md) — packet manipulation, motion vectors, dimensions, limitations and implementation details.
-- [Building and validating](docs/development.md) — native build, tests, diagnostics and CI packaging.
-
-## License and credits
-
-[GNU GPL v2.0](COPYING). Built independently from codec and graphics code adapted from [OBS Retro Effects](https://github.com/FiniteSingularity/obs-retro-effects) via the [myrqyry fork](https://github.com/myrqyry/obs-retro-effects). MPEG-4 VLC tables are derived from FFmpeg; see the [technical reference](docs/technical.md#origin-and-license) and source notices for attribution. Not an official OBS Studio or OBS Retro Effects release.
-
 ### Optional shared audio and instrument controls
 
 Follow a HyperDSP Transient multiband filter to modulate spectral packet editing. Without a fresh compatible provider, manual controls remain active. Soma may query and validate instrument patches through the native control interface; Framerot itself does not require an inference runtime. See [audio-reactive controls](docs/guide.md#audio-reactive-spectral-instrument-hyperdsp) and [instrument authoring](docs/technical.md#reviewed-instrument-authoring-v1).
@@ -153,3 +135,21 @@ header (matching installed OBS SDK, Qt6Core and Xvfb):
 ```sh
 bash tests/verify-timeline-actions.sh ../timeline build-framerot/framerot.so
 ```
+
+## Things to know
+
+The filter keeps your source's dimensions and optionally preserves its live transparency. Lower codec height, bitrate and frame rate change the look — they are not output canvas settings. Hard cuts, camera movement and moving subjects reveal the effects best.
+
+The codec worker keeps at most one pending input and one in-flight frame; it favors the latest image rather than blocking the render thread when falling behind. Changes to live scalar controls are retained for the worker's next processing call, although an already-processing frame may still use the previous values.
+
+GPU driver stalls and codec reconfiguration delays are still possible. Test your own scenes before relying on the filter during a broadcast. HDR rendering bypasses the SDR effect. The randomizer limits parameter ranges, not every possible failure or visual outcome. [Native testing and optional GPU diagnostics](docs/development.md) exercise real rendering, but do not substitute for a sustained broadcast test.
+
+## Documentation
+
+- [User guide](docs/guide.md) — installation, troubleshooting, controls and creative recipes.
+- [Technical reference](docs/technical.md) — packet manipulation, motion vectors, dimensions, limitations and implementation details.
+- [Building and validating](docs/development.md) — native build, tests, diagnostics and CI packaging.
+
+## License and credits
+
+[GNU GPL v2.0](COPYING). Built independently from codec and graphics code adapted from [OBS Retro Effects](https://github.com/FiniteSingularity/obs-retro-effects) via the [myrqyry fork](https://github.com/myrqyry/obs-retro-effects). MPEG-4 VLC tables are derived from FFmpeg; see the [technical reference](docs/technical.md#origin-and-license) and source notices for attribution. Not an official OBS Studio or OBS Retro Effects release.

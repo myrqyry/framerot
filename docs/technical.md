@@ -135,6 +135,33 @@ stale and broad-mode fallback, disable/remove/reconnect and zero depth.
 It does not establish visual quality, sample accuracy, platform parity
 or a sustained 1080p60 performance guarantee.
 
+### Optional Timeline signal bridge
+
+The same bounded control-task polling path reads the versioned
+Crowd Conductor audience envelope and Timeline music intent.
+The eight musical lanes use normalized authored values. Audience
+freshness is 750 ms and music intent freshness is 100 ms. Invalid,
+unavailable or stale input contributes nothing. The signed depth
+adds a selected-band offset after the HyperDSP route; the native
+-100 to +200 bounds apply to the final controls. The worker consumes
+these values through the existing live mailbox, without writing
+the saved spectral controls or restarting the codec. No raw audio
+or chat content is collected. This is a GUI-clock input, not
+sample-accurate timing. The `mosh_obs_timeline_route` CTest uses a
+native Timeline fixture; it is not a live music or audience session.
+
+### Native reference actions
+
+The parameter-free `mqr_source_actions_v1` manifest is available
+for an enabled filter attached to a public source. The stable IDs
+are hold-reference, release-reference and reset-codec. They use
+the same transient state as the native buttons; actual codec and
+history changes remain render-owned. A consumer should re-resolve
+the parent and filter UUIDs, validate attachment and current
+manifest, and reject stale targets. Admission does not certify
+render completion. Randomize is not a cue action. See the optional
+real-reader test in [development](development.md#qualification-checkpoint--2026-12-15).
+
 ## Origin and license
 
 **License: GNU GPL version 2.0 (GPL-2.0).** See [COPYING](../COPYING).
@@ -161,7 +188,7 @@ out string json)`. The caller copies the JSON response before freeing
 calldata. Version 1 contains fields (key, label, type, and integer ranges
 or numeric choices with labels) and current effective settings (before
 audio modulation). The provider's native properties supply the bounds and
-labels; the allowlist excludes codec format, mode, mix, alpha, audio route,
+labels; the allowlist excludes codec format, mode, mix, alpha, audio and Timeline routes,
 preset commands and hotkeys.
 
 `framerot_instrument_apply_v1(in ptr patch, in string expected,
