@@ -10,7 +10,7 @@ def required_names(profile):
     names = set(re.findall(r"add_test\(NAME\s+(\S+)", cmake))
     if profile == "native":
         names = {n for n in names if not n.startswith("mosh_obs_")}
-    if len(names) != {"native": 12, "linux": 19}[profile]:
+    if len(names) != {"native": 12, "linux": 20}[profile]:
         raise ValueError("Required test inventory changed; review the qualification floor")
     return names
 
